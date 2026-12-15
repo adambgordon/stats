@@ -128,6 +128,10 @@ internal class Settings: NSStackView, Settings_v {
         
         var buttonList: [KeyValue_t] = []
         types.forEach { (typ: SensorType) in
+            if typ == .power {
+                let name = "\(localizedString(typ.rawValue)) – \(localizedString("Automatic"))"
+                buttonList.append(KeyValue_t(key: Sensors.automaticPowerKey, value: name))
+            }
             let section = PreferencesSection(title: localizedString(typ.rawValue))
             section.identifier = NSUserInterfaceItemIdentifier("sensor")
             

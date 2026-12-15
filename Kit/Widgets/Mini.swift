@@ -11,6 +11,23 @@
 
 import Cocoa
 
+struct MiniPower: Equatable {
+    let text: String
+    let symbol: String?
+    init(input: Double?, draw: Double?, charging: () -> Bool?) {
+        if let input, let watts = Int(exactly: input.rounded()), watts > 0 {
+            self.text = "\(watts)W"
+            self.symbol = charging() == true ? "bolt.fill" : "powerplug.fill"
+        } else if let draw, draw > 0, let watts = Int(exactly: draw.rounded()) {
+            self.text = "\(watts)W"
+            self.symbol = nil
+        } else {
+            self.text = "—"
+            self.symbol = nil
+        }
+    }
+}
+
 public class Mini: WidgetWrapper {
     private var labelState: Bool = true
     private var colorState: SColor = .monochrome
@@ -19,6 +36,7 @@ public class Mini: WidgetWrapper {
     private var colors: [SColor] = SColor.allCases
     
     private var _value: Double = 0
+    private var power: MiniPower?
     private var _pressureLevel: RAMPressure = .normal
     private var _colorZones: colorZones = (0.6, 0.8)
     private var _suffix: String = "%"
@@ -97,7 +115,9 @@ public class Mini: WidgetWrapper {
         var colorZones: colorZones = (0.6, 0.8)
         var label: String = ""
         var suffix: String = ""
+        var power: MiniPower?
         self.queue.sync {
+            power = self.power
             value = self._value
             pressureLevel = self._pressureLevel
             colorZones = self._colorZones
@@ -105,6 +125,10 @@ public class Mini: WidgetWrapper {
             suffix = self._suffix
         }
         
+        if let power {
+            self.drawPower(power)
+            return
+        }
         let valueSize: CGFloat = self.labelState ? 12 : 14
         var origin: CGPoint = CGPoint(x: Constants.Widget.margin.x, y: (Constants.Widget.height-valueSize)/2)
         let style = NSMutableParagraphStyle()
@@ -149,7 +173,8 @@ public class Mini: WidgetWrapper {
     
     public func setValue(_ newValue: Double) {
         let updated = self.queue.sync { () -> Bool in
-            guard self._value != newValue else { return false }
+            guard self._value != newValue || self.power != nil else { return false }
+            self.power = nil
             self._value = newValue
             return true
         }
@@ -256,5 +281,40 @@ public class Mini: WidgetWrapper {
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_alignment", value: key)
         self.display()
+    }
+}
+
+extension Mini {
+    public func setPower(input: Double?, draw: Double?, charging: () -> Bool?) {
+        let power = MiniPower(input: input, draw: draw, charging: charging)
+        let updated = self.queue.sync { () -> Bool in
+            guard self.power != power else { return false }
+            self.power = power
+            return true
+        }
+        guard updated else { return }
+        DispatchQueue.main.async {
+            self.needsDisplay = true
+        }
+    }
+    private func drawPower(_ power: MiniPower) {
+        let color: NSColor = self.isDarkMode ? .white : .black
+        let text = NSAttributedString(string: power.text, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .regular),
+            .foregroundColor: color
+        ])
+        var x = Constants.Widget.margin.x
+        if let symbol = power.symbol {
+            let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+                image.isTemplate = false
+                image.draw(in: NSRect(x: x, y: self.bounds.midY - image.size.height / 2, width: image.size.width, height: image.size.height))
+                x += ceil(image.size.width) + Constants.Widget.spacing
+            }
+        }
+        let size = text.size()
+        text.draw(at: CGPoint(x: x, y: self.bounds.midY - size.height / 2))
+        self.setWidth(x + ceil(size.width) + Constants.Widget.margin.x)
     }
 }

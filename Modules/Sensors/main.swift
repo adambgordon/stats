@@ -13,6 +13,7 @@ import Cocoa
 import Kit
 
 public class Sensors: Module {
+    static let automaticPowerKey = "Automatic Power"
     private var sensorsReader: SensorsReader?
     private let popupView: Popup
     private let settingsView: Settings
@@ -23,6 +24,7 @@ public class Sensors: Module {
         FanValue(rawValue: Store.shared.string(key: "\(self.config.name)_fanValue", defaultValue: "percentage")) ?? .percentage
     }
     
+    private let miniQueue = DispatchQueue(label: "eu.exelban.Stats.Sensors.Mini")
     private var selectedSensor: String
     
     public init() {
@@ -78,9 +80,10 @@ public class Sensors: Module {
                 }
             }
         }
-        self.selectedSensor = Store.shared.string(key: "\(ModuleType.sensors.stringValue)_sensor", defaultValue: self.selectedSensor)
         self.settingsView.selectedHandler = { [weak self] value in
-            self?.selectedSensor = value
+            self?.miniQueue.async { [weak self] in
+                self?.selectedSensor = value
+            }
             self?.sensorsReader?.read()
         }
         
@@ -112,18 +115,9 @@ public class Sensors: Module {
         activeWidgets.forEach { (w: SWidget) in
             switch w.item {
             case let widget as Mini:
-                if let active = value.sensors.first(where: { $0.key == self.selectedSensor }) {
-                    var value: Double = active.localValue/100
-                    var unit: String = active.miniUnit
-                    if let fan = active as? Fan, self.fanValueState == .percentage {
-                        value = Double(fan.percentage)/100
-                        unit = "%"
-                    }
-                    if value > 999 {
-                        unit = ""
-                    }
-                    widget.setValue(value)
-                    widget.setSuffix(unit)
+                let sensors = value.sensors
+                self.miniQueue.async { [weak self] in
+                    self?.updateMini(widget, sensors: sensors)
                 }
             case let widget as StackWidget:
                 var list: [Stack_t] = []
@@ -154,5 +148,36 @@ public class Sensors: Module {
             default: break
             }
         }
+    }
+    private func updateMini(_ widget: Mini, sensors: [Sensor_p]) {
+        if self.selectedSensor == Sensors.automaticPowerKey {
+            widget.setPower(
+                input: sensors.first(where: { $0.key == "PDTR" })?.value,
+                draw: sensors.first(where: { $0.key == "PSTR" })?.value,
+                charging: Sensors.isCharging
+            )
+        } else if let active = sensors.first(where: { $0.key == self.selectedSensor }) {
+            var value: Double = active.localValue/100
+            var unit: String = active.miniUnit
+            if let fan = active as? Fan, self.fanValueState == .percentage {
+                value = Double(fan.percentage)/100
+                unit = "%"
+            }
+            if value > 999 {
+                unit = ""
+            }
+            widget.setValue(value)
+            widget.setSuffix(unit)
+        }
+    }
+}
+
+extension Sensors {
+    private static func isCharging() -> Bool? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        let property = IORegistryEntryCreateCFProperty(service, "IsCharging" as CFString, kCFAllocatorDefault, 0)
+        return property?.takeRetainedValue() as? Bool
     }
 }

@@ -10,7 +10,7 @@
 //
 
 import XCTest
-import Kit
+@testable import Kit
 
 class KitTests: XCTestCase {
     func testIsNewestVersion_release() throws {
@@ -88,5 +88,103 @@ class KitTests: XCTestCase {
         XCTAssertEqual(Units(bytes: 99_999_000).getReadableSpeed(unit: "MB"), "100.00 MB/s")
         XCTAssertEqual(Units(bytes: 123_450_000).getReadableSpeed(unit: "MB"), "123.45 MB/s")
         XCTAssertEqual(Units(bytes: 1_000_000_000).getReadableSpeed(unit: "KB"), "1000000.00 KB/s")
+    }
+}
+
+class MiniPowerTests: XCTestCase {
+    private final class RedrawProbe: Mini {
+        var requestedRedraw = false
+        override var needsDisplay: Bool {
+            get { super.needsDisplay }
+            set {
+                if newValue { self.requestedRedraw = true }
+                super.needsDisplay = newValue
+            }
+        }
+    }
+    private func drainRedraws() {
+        let drained = self.expectation(description: "Main queue redraw requests completed")
+        DispatchQueue.main.async { drained.fulfill() }
+        self.wait(for: [drained], timeout: 2)
+    }
+    func testChargingInputTakesPriority() {
+        let reading = MiniPower(input: 46.5, draw: 12, charging: { true })
+        XCTAssertEqual(reading.text, "47W")
+        XCTAssertEqual(reading.symbol, "bolt.fill")
+    }
+    @MainActor
+    func testSameWattsRedrawOnSourceChange() {
+        let widget = RedrawProbe(title: "Sensor", config: nil, preview: true)
+        widget.setPower(input: 12, draw: 9, charging: { true })
+        self.drainRedraws()
+        widget.requestedRedraw = false
+        widget.setPower(input: 12, draw: 9, charging: { true })
+        self.drainRedraws()
+        XCTAssertFalse(widget.requestedRedraw)
+        widget.setPower(input: 12, draw: 9, charging: { false })
+        self.drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+        widget.requestedRedraw = false
+        widget.setPower(input: 0, draw: 12, charging: { false })
+        self.drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+    }
+    @MainActor
+    func testManualRedrawOnlyWhenValueChanges() {
+        let widget = RedrawProbe(title: "Sensor", config: nil, preview: true)
+        widget.setValue(0.12)
+        self.drainRedraws()
+        widget.requestedRedraw = false
+        widget.setValue(0.12)
+        self.drainRedraws()
+        XCTAssertFalse(widget.requestedRedraw)
+        widget.setValue(0.19)
+        self.drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+    }
+    @MainActor
+    func testUnchangedManualValueClearsPower() {
+        let widget = RedrawProbe(title: "Sensor", config: nil, preview: true)
+        widget.setValue(0.12)
+        widget.setPower(input: 12, draw: 9, charging: { true })
+        self.drainRedraws()
+        widget.requestedRedraw = false
+        widget.setValue(0.12)
+        self.drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+        widget.requestedRedraw = false
+        widget.setPower(input: 12, draw: 9, charging: { true })
+        self.drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+    }
+    func testInputWithoutChargingShowsPlug() {
+        for charging: Bool? in [false, nil] {
+            let reading = MiniPower(input: 0.5, draw: nil, charging: { charging })
+            XCTAssertEqual(reading.text, "1W")
+            XCTAssertEqual(reading.symbol, "powerplug.fill")
+        }
+    }
+    func testNoUsableInputShowsDraw() {
+        let inputs: [Double?] = [nil, -1, 0, 0.49, .nan, .infinity, .greatestFiniteMagnitude]
+        for input in inputs {
+            let reading = MiniPower(input: input, draw: 11.6) {
+                XCTFail("Charging status is unnecessary without input power")
+                return true
+            }
+            XCTAssertEqual(reading.text, "12W")
+            XCTAssertNil(reading.symbol)
+        }
+    }
+    func testSmallPositiveDrawRoundsToZero() {
+        let reading = MiniPower(input: nil, draw: 0.2, charging: { nil })
+        XCTAssertEqual(reading.text, "0W")
+    }
+    func testNoUsablePowerShowsDash() {
+        let draws: [Double?] = [nil, -1, 0, .nan, .infinity, .greatestFiniteMagnitude]
+        for draw in draws {
+            let reading = MiniPower(input: 0, draw: draw, charging: { false })
+            XCTAssertEqual(reading.text, "—")
+            XCTAssertNil(reading.symbol)
+        }
     }
 }
