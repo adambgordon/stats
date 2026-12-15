@@ -1,0 +1,49 @@
+name: Build custom Stats
+
+on:
+  push:
+    branches: [custom]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build for Apple silicon and Intel
+        run: |
+          xcodebuild -scheme Stats -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -archivePath "$RUNNER_TEMP/Stats.xcarchive" archive \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO
+
+      - name: Ad-hoc sign and package Stats
+        run: |
+          app="$RUNNER_TEMP/Stats.xcarchive/Products/Applications/Stats.app"
+          archs=$(lipo -archs "$app/Contents/MacOS/Stats")
+          grep -w arm64 <<< "$archs"
+          grep -w x86_64 <<< "$archs"
+          find "$app/Contents" -depth -name '*.framework' -exec codesign --force --sign - {} +
+          codesign --force --sign - "$app/Contents/Library/LaunchServices/eu.exelban.Stats.SMC.Helper"
+          codesign --force --sign - --entitlements LaunchAtLogin/LaunchAtLogin.entitlements \
+            "$app/Contents/Library/LoginItems/LaunchAtLogin.app"
+
+          # Keep the widget sandbox without claiming upstream's team-specific app group.
+          cp "Widgets/Supporting Files/Widgets.entitlements" "$RUNNER_TEMP/Widgets.entitlements"
+          /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$RUNNER_TEMP/Widgets.entitlements"
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/Widgets.entitlements" \
+            "$app/Contents/PlugIns/WidgetsExtension.appex"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Stats-custom.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Stats-custom.zip
+          if-no-files-found: error
+          archive: false

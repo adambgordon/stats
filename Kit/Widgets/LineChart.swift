@@ -162,8 +162,11 @@ public class LineChart: WidgetWrapper {
         var color: NSColor = .controlAccentColor
         switch self.colorState {
         case .systemAccent: color = .controlAccentColor
-        case .utilization: color = value.usageColor()
-        case .pressure: color = pressureLevel.pressureColor()
+        case .utilization:
+            let usageColor = value.usageColor()
+            color = self.title == "CPU" && usageColor == .systemBlue ? .white : usageColor
+        case .pressure:
+            color = self.title == "RAM" && pressureLevel == .normal ? .white : pressureLevel.pressureColor()
         case .monochrome:
             if self.boxState {
                 color = (self.isDarkMode ? NSColor.black : NSColor.white)
