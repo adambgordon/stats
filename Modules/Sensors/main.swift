@@ -42,6 +42,11 @@ public class Sensors: Module {
             notifications: self.notificationsView
         )
         guard self.available else { return }
+        if self.selectedSensor == Sensors.automaticPowerKey {
+            for widget in self.menuBar.widgets {
+                (widget.item as? Mini)?.setPower(input: nil, draw: nil, charging: { nil })
+            }
+        }
         
         self.sensorsReader = SensorsReader { [weak self] value in
             self?.usageCallback(value)
@@ -116,8 +121,10 @@ public class Sensors: Module {
             switch w.item {
             case let widget as Mini:
                 let sensors = value.sensors
+                // Reader replays its cache synchronously during initialization.
+                let isCached = self.sensorsReader == nil
                 self.miniQueue.async { [weak self] in
-                    self?.updateMini(widget, sensors: sensors)
+                    self?.updateMini(widget, sensors: sensors, isCached: isCached)
                 }
             case let widget as StackWidget:
                 var list: [Stack_t] = []
@@ -149,8 +156,9 @@ public class Sensors: Module {
             }
         }
     }
-    private func updateMini(_ widget: Mini, sensors: [Sensor_p]) {
+    private func updateMini(_ widget: Mini, sensors: [Sensor_p], isCached: Bool) {
         if self.selectedSensor == Sensors.automaticPowerKey {
+            guard !isCached else { return }
             widget.setPower(
                 input: sensors.first(where: { $0.key == "PDTR" })?.value,
                 draw: sensors.first(where: { $0.key == "PSTR" })?.value,

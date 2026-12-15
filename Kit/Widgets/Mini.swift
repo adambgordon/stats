@@ -11,20 +11,50 @@
 
 import Cocoa
 
-struct MiniPower: Equatable {
-    let text: String
+struct MiniPower {
+    fileprivate var watts: Double?
     let symbol: String?
+    var text: String {
+        guard let watts = self.watts, let rounded = Int(exactly: watts.rounded()) else { return "—" }
+        return "\(rounded)W"
+    }
     init(input: Double?, draw: Double?, charging: () -> Bool?) {
         if let input, let watts = Int(exactly: input.rounded()), watts > 0 {
-            self.text = "\(watts)W"
-            self.symbol = charging() == true ? "bolt.fill" : "powerplug.fill"
-        } else if let draw, draw > 0, let watts = Int(exactly: draw.rounded()) {
-            self.text = "\(watts)W"
-            self.symbol = nil
+            self.watts = input
+            self.symbol = charging() == true ? "bolt.fill" : "powerplug.portrait.fill"
         } else {
-            self.text = "—"
+            if let draw, draw > 0, Int(exactly: draw.rounded()) != nil {
+                self.watts = draw
+            }
             self.symbol = nil
         }
+    }
+}
+
+struct MiniPowerAverage {
+    private(set) var displayed: MiniPower?
+    private var lastSample: TimeInterval = 0
+    private var windowStart: TimeInterval = 0
+    private var total: Double = 0
+    private var count = 0
+    mutating func update(_ sample: MiniPower, at time: TimeInterval) -> Bool {
+        let gap = time - self.lastSample
+        self.lastSample = time
+        var next = sample
+        if let current = self.displayed, current.symbol == sample.symbol, current.watts != nil,
+           let watts = sample.watts, (0..<3).contains(gap) {
+            self.total += watts
+            self.count += 1
+            // Repeater allows 200 ms of leeway, so consecutive three-second ticks can be 2.8 s apart.
+            guard time >= self.windowStart + 2.8 else { return false }
+            next.watts = self.total / Double(self.count)
+        }
+        self.windowStart = time
+        self.total = 0
+        self.count = 0
+        guard self.displayed?.symbol != next.symbol || self.displayed?.text != next.text else { return false }
+        self.displayed = next
+        return true
     }
 }
 
@@ -36,7 +66,7 @@ public class Mini: WidgetWrapper {
     private var colors: [SColor] = SColor.allCases
     
     private var _value: Double = 0
-    private var power: MiniPower?
+    private var power = MiniPowerAverage()
     private var _pressureLevel: RAMPressure = .normal
     private var _colorZones: colorZones = (0.6, 0.8)
     private var _suffix: String = "%"
@@ -117,7 +147,7 @@ public class Mini: WidgetWrapper {
         var suffix: String = ""
         var power: MiniPower?
         self.queue.sync {
-            power = self.power
+            power = self.power.displayed
             value = self._value
             pressureLevel = self._pressureLevel
             colorZones = self._colorZones
@@ -173,8 +203,8 @@ public class Mini: WidgetWrapper {
     
     public func setValue(_ newValue: Double) {
         let updated = self.queue.sync { () -> Bool in
-            guard self._value != newValue || self.power != nil else { return false }
-            self.power = nil
+            guard self._value != newValue || self.power.displayed != nil else { return false }
+            self.power = MiniPowerAverage()
             self._value = newValue
             return true
         }
@@ -287,10 +317,8 @@ public class Mini: WidgetWrapper {
 extension Mini {
     public func setPower(input: Double?, draw: Double?, charging: () -> Bool?) {
         let power = MiniPower(input: input, draw: draw, charging: charging)
-        let updated = self.queue.sync { () -> Bool in
-            guard self.power != power else { return false }
-            self.power = power
-            return true
+        let updated = self.queue.sync {
+            self.power.update(power, at: Date.timeIntervalSinceReferenceDate)
         }
         guard updated else { return }
         DispatchQueue.main.async {
@@ -298,23 +326,34 @@ extension Mini {
         }
     }
     private func drawPower(_ power: MiniPower) {
+        let width: CGFloat = 47
         let color: NSColor = self.isDarkMode ? .white : .black
         let text = NSAttributedString(string: power.text, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .regular),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
             .foregroundColor: color
         ])
-        var x = Constants.Widget.margin.x
+        let size = text.size()
+        let x = width - size.width
         if let symbol = power.symbol {
-            let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
+            let right = floor(x) - Constants.Widget.spacing
+            let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .regular)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
             if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
                 image.isTemplate = false
-                image.draw(in: NSRect(x: x, y: self.bounds.midY - image.size.height / 2, width: image.size.width, height: image.size.height))
-                x += ceil(image.size.width) + Constants.Widget.spacing
+                image.draw(in: NSRect(x: right - image.size.width, y: self.bounds.midY - image.size.height / 2, width: image.size.width, height: image.size.height))
+            } else if symbol == "powerplug.portrait.fill" {
+                self.drawPlug(right: right, color: color)
             }
         }
-        let size = text.size()
         text.draw(at: CGPoint(x: x, y: self.bounds.midY - size.height / 2))
-        self.setWidth(x + ceil(size.width) + Constants.Widget.margin.x)
+        self.setWidth(width)
+    }
+    private func drawPlug(right: CGFloat, color: NSColor) {
+        let y = self.bounds.midY
+        color.setFill()
+        NSBezierPath(roundedRect: NSRect(x: right - 8, y: y - 3, width: 8, height: 5), xRadius: 1.5, yRadius: 1.5).fill()
+        NSRect(x: right - 6.5, y: y + 1, width: 1.5, height: 4).fill()
+        NSRect(x: right - 3, y: y + 1, width: 1.5, height: 4).fill()
+        NSRect(x: right - 5, y: y - 5, width: 2, height: 3).fill()
     }
 }

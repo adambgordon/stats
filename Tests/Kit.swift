@@ -9,6 +9,7 @@
 //  Copyright © 2026 Serhiy Mytrovtsiy. All rights reserved.
 //
 
+import AppKit
 import XCTest
 @testable import Kit
 
@@ -112,6 +113,94 @@ class MiniPowerTests: XCTestCase {
         XCTAssertEqual(reading.text, "47W")
         XCTAssertEqual(reading.symbol, "bolt.fill")
     }
+    func testAveragesFreshRawWattsAcrossTimerJitter() {
+        var power = MiniPowerAverage()
+        func update(_ input: Double, at time: TimeInterval) -> Bool {
+            power.update(MiniPower(input: input, draw: nil, charging: { true }), at: time)
+        }
+        XCTAssertTrue(update(47, at: 0))
+        XCTAssertEqual(power.displayed?.text, "47W")
+        XCTAssertFalse(update(10.49, at: 1))
+        XCTAssertFalse(update(10.49, at: 2))
+        XCTAssertEqual(power.displayed?.text, "47W")
+        XCTAssertTrue(update(11.49, at: 2.97))
+        XCTAssertEqual(power.displayed?.text, "11W")
+        XCTAssertFalse(update(14, at: 4))
+        XCTAssertFalse(update(10, at: 5))
+        XCTAssertFalse(update(9, at: 6))
+        XCTAssertFalse(update(18, at: 7))
+        XCTAssertFalse(update(18, at: 8))
+        XCTAssertTrue(update(18, at: 9))
+        XCTAssertEqual(power.displayed?.text, "18W")
+        XCTAssertTrue(update(12, at: 800_000_003.2))
+        XCTAssertTrue(update(45, at: 800_000_006))
+        XCTAssertEqual(power.displayed?.text, "45W")
+        XCTAssertTrue(update(15, at: 800_000_009.01))
+        XCTAssertEqual(power.displayed?.text, "15W")
+    }
+    func testSourceChangesDiscardPendingSamples() {
+        var power = MiniPowerAverage()
+        let charging = MiniPower(input: 47, draw: 8, charging: { true })
+        let plugged = MiniPower(input: 18, draw: 9, charging: { false })
+        let battery = MiniPower(input: 0, draw: 12, charging: { false })
+        let missing = MiniPower(input: nil, draw: nil, charging: { nil })
+        XCTAssertTrue(power.update(charging, at: 0))
+        XCTAssertFalse(power.update(charging, at: 1))
+        XCTAssertTrue(power.update(plugged, at: 2))
+        XCTAssertEqual(power.displayed?.text, "18W")
+        XCTAssertFalse(power.update(plugged, at: 3))
+        XCTAssertTrue(power.update(battery, at: 4))
+        XCTAssertEqual(power.displayed?.text, "12W")
+        XCTAssertFalse(power.update(battery, at: 5))
+        XCTAssertTrue(power.update(missing, at: 6))
+        XCTAssertEqual(power.displayed?.text, "—")
+        XCTAssertTrue(power.update(battery, at: 7))
+        XCTAssertFalse(power.update(battery, at: 8))
+        XCTAssertFalse(power.update(battery, at: 9))
+        XCTAssertTrue(power.update(MiniPower(input: 0, draw: 21, charging: { nil }), at: 10))
+        XCTAssertEqual(power.displayed?.text, "15W")
+    }
+    func testTimeDiscontinuityStartsFresh() {
+        for time: TimeInterval in [0, 30] {
+            var power = MiniPowerAverage()
+            let first = MiniPower(input: 100, draw: nil, charging: { true })
+            let fresh = MiniPower(input: 14, draw: nil, charging: { true })
+            XCTAssertTrue(power.update(first, at: 1))
+            XCTAssertFalse(power.update(first, at: 2))
+            XCTAssertTrue(power.update(fresh, at: time))
+            XCTAssertEqual(power.displayed?.text, "14W")
+        }
+    }
+    @MainActor
+    func testAutomaticWidthAcrossPowerStates() {
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return XCTFail("Cannot create bitmap") }
+        bitmap.size = NSSize(width: 64, height: 32)
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return XCTFail("Cannot create drawing context") }
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = context
+        defer { NSGraphicsContext.current = previous }
+        let samples: [(Double?, Double?, Bool)] = [(0, 9, false), (95, 9, false), (100, 12, true), (nil, nil, false)]
+        var wattEdge: Int?
+        for (input, draw, charging) in samples {
+            context.cgContext.clear(CGRect(origin: .zero, size: bitmap.size))
+            let widget = Mini(title: "Sensor", config: nil, preview: true)
+            widget.setPower(input: input, draw: draw, charging: { charging })
+            widget.draw(widget.bounds)
+            XCTAssertEqual(widget.shadowSize.width, 47)
+            guard input != nil else { continue }
+            let edge = (0..<bitmap.pixelsWide).last { x in
+                (0..<bitmap.pixelsHigh).contains { y in
+                    (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.06
+                }
+            }
+            guard let edge else { return XCTFail("Missing wattage") }
+            if let wattEdge { XCTAssertEqual(edge, wattEdge) }
+            wattEdge = edge
+        }
+    }
     @MainActor
     func testSameWattsRedrawOnSourceChange() {
         let widget = RedrawProbe(title: "Sensor", config: nil, preview: true)
@@ -161,7 +250,7 @@ class MiniPowerTests: XCTestCase {
         for charging: Bool? in [false, nil] {
             let reading = MiniPower(input: 0.5, draw: nil, charging: { charging })
             XCTAssertEqual(reading.text, "1W")
-            XCTAssertEqual(reading.symbol, "powerplug.fill")
+            XCTAssertEqual(reading.symbol, "powerplug.portrait.fill")
         }
     }
     func testNoUsableInputShowsDraw() {
@@ -182,9 +271,13 @@ class MiniPowerTests: XCTestCase {
     func testNoUsablePowerShowsDash() {
         let draws: [Double?] = [nil, -1, 0, .nan, .infinity, .greatestFiniteMagnitude]
         for draw in draws {
-            let reading = MiniPower(input: 0, draw: draw, charging: { false })
-            XCTAssertEqual(reading.text, "—")
-            XCTAssertNil(reading.symbol)
+            var power = MiniPowerAverage()
+            XCTAssertTrue(power.update(MiniPower(input: 0, draw: 12, charging: { false }), at: 0))
+            XCTAssertTrue(power.update(MiniPower(input: 0, draw: draw, charging: { false }), at: 1))
+            XCTAssertEqual(power.displayed?.text, "—")
+            XCTAssertNil(power.displayed?.symbol)
+            XCTAssertTrue(power.update(MiniPower(input: 0, draw: 9, charging: { false }), at: 2))
+            XCTAssertEqual(power.displayed?.text, "9W")
         }
     }
 }
