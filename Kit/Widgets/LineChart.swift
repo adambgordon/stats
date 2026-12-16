@@ -19,6 +19,8 @@ public class LineChart: WidgetWrapper {
     private var valueColorState: Bool = false
     private var gradientFillState: Bool = true
     private var colorState: SColor = .systemAccent
+    private static let graphite = NSColor(srgbRed: 107 / 255, green: 107 / 255, blue: 107 / 255, alpha: 1)
+    private var healthyColor: NSColor { self.isDarkMode ? .white : Self.graphite }
     private var historyCount: Int = 60
     private var scaleState: Scale = .none
     
@@ -164,9 +166,9 @@ public class LineChart: WidgetWrapper {
         case .systemAccent: color = .controlAccentColor
         case .utilization:
             let usageColor = value.usageColor()
-            color = self.title == "CPU" && usageColor == .systemBlue ? .white : usageColor
+            color = self.title == "CPU" && usageColor == .systemBlue ? self.healthyColor : usageColor
         case .pressure:
-            color = self.title == "RAM" && pressureLevel == .normal ? .white : pressureLevel.pressureColor()
+            color = self.title == "RAM" && pressureLevel == .normal ? self.healthyColor : pressureLevel.pressureColor()
         case .monochrome:
             if self.boxState {
                 color = (self.isDarkMode ? NSColor.black : NSColor.white)
