@@ -334,8 +334,8 @@ extension Mini {
         ])
         let size = text.size()
         let x = width - size.width
+        let right = floor(x) - Constants.Widget.spacing
         if let symbol = power.symbol {
-            let right = floor(x) - Constants.Widget.spacing
             let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .regular)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
             if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
@@ -344,9 +344,17 @@ extension Mini {
             } else if symbol == "powerplug.portrait.fill" {
                 self.drawPlug(right: right, color: color)
             }
+        } else if power.watts != nil {
+            self.drawBattery(right: right, color: color)
         }
         text.draw(at: CGPoint(x: x, y: self.bounds.midY - size.height / 2))
         self.setWidth(width)
+    }
+    private func drawBattery(right: CGFloat, color: NSColor) {
+        let y = self.bounds.midY
+        color.setFill()
+        NSBezierPath(roundedRect: NSRect(x: right - 6, y: y - 6, width: 5, height: 10.5), xRadius: 1, yRadius: 1).fill()
+        NSBezierPath(roundedRect: NSRect(x: right - 4.5, y: y + 4, width: 2, height: 2), xRadius: 0.35, yRadius: 0.35).fill()
     }
     private func drawPlug(right: CGFloat, color: NSColor) {
         let y = self.bounds.midY

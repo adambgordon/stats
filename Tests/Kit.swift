@@ -190,13 +190,23 @@ class MiniPowerTests: XCTestCase {
             widget.setPower(input: input, draw: draw, charging: { charging })
             widget.draw(widget.bounds)
             XCTAssertEqual(widget.shadowSize.width, 47)
-            guard input != nil else { continue }
-            let edge = (0..<bitmap.pixelsWide).last { x in
-                (0..<bitmap.pixelsHigh).contains { y in
+            let columnHeights = (0..<bitmap.pixelsWide).map { x in
+                (0..<bitmap.pixelsHigh).filter { y in
                     (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.06
-                }
+                }.count
             }
-            guard let edge else { return XCTFail("Missing wattage") }
+            let ink = columnHeights.drop(while: { $0 == 0 })
+            guard let edge = ink.lastIndex(where: { $0 > 0 }) else { return XCTFail("Missing power reading") }
+            guard input != nil else {
+                XCTAssertGreaterThan(ink.startIndex, bitmap.pixelsWide / 2)
+                continue
+            }
+            if input == 0 {
+                let battery = ink.prefix(while: { $0 > 0 })
+                // The 2× bitmap should contain a solid 5 × 12 pt silhouette, including the tip.
+                XCTAssertEqual(battery.count, 10)
+                XCTAssertEqual(battery.max(), 24)
+            }
             if let wattEdge { XCTAssertEqual(edge, wattEdge) }
             wattEdge = edge
         }
