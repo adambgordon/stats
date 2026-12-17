@@ -199,7 +199,11 @@ public class RAM: Module {
                     ColorValue(value.compressed/total, color: self.compressedColor)
                 ])
             case let widget as TextWidget:
-                var text = "\(self.textValue)"
+                var text = self.textValue
+                if text == "$mem.used" {
+                    widget.setMemory(used: value.used, total: value.total, pressure: value.pressure.value)
+                    return
+                }
                 let pairs = TextWidget.parseText(text)
                 pairs.forEach { pair in
                     var replacement: String? = nil

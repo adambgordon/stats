@@ -291,3 +291,78 @@ class MiniPowerTests: XCTestCase {
         }
     }
 }
+
+class MemoryTextTests: XCTestCase {
+    private let gb = 1_073_741_824.0
+    private final class RedrawProbe: TextWidget {
+        var requestedRedraw = false
+        override var needsDisplay: Bool {
+            get { super.needsDisplay }
+            set {
+                if newValue { self.requestedRedraw = true }
+                super.needsDisplay = newValue
+            }
+        }
+    }
+    func testBinaryGBWithOneDecimal() {
+        let samples: [(Double, String)] = [
+            (0, "0.0GB"), (9.94, "9.9GB"), (9.96, "10.0GB"), (25.56, "25.6GB"), (36, "36.0GB")
+        ]
+        for (used, expected) in samples {
+            let memory = MemoryText(used: used * self.gb, total: 36 * self.gb, pressure: .normal)
+            XCTAssertEqual(memory.text, expected)
+            XCTAssertEqual(memory.width, 44)
+        }
+        XCTAssertEqual(MemoryText(used: 4 * self.gb, total: 8 * self.gb, pressure: .normal).width, 44)
+        let large = MemoryText(used: 0, total: 128 * self.gb, pressure: .normal)
+        XCTAssertGreaterThan(large.width, 44)
+        XCTAssertEqual(large.width, MemoryText(used: 128 * self.gb, total: 128 * self.gb, pressure: .normal).width)
+    }
+    func testPressureColorsAtSameUsage() {
+        let normal = MemoryText(used: 0, total: 36 * self.gb, pressure: .normal)
+        XCTAssertEqual(normal.color(isDarkMode: true), .white)
+        XCTAssertEqual(normal.color(isDarkMode: false), NSColor(white: 107 / 255, alpha: 1))
+        let warning = MemoryText(used: 0, total: 36 * self.gb, pressure: .warning)
+        let critical = MemoryText(used: 0, total: 36 * self.gb, pressure: .critical)
+        for dark in [true, false] {
+            XCTAssertEqual(warning.color(isDarkMode: dark), .systemOrange)
+            XCTAssertEqual(critical.color(isDarkMode: dark), .systemRed)
+        }
+    }
+    @MainActor
+    func testRedrawsForPressureAndRestoresPlainText() {
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return XCTFail("Cannot create drawing context") }
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = context
+        defer { NSGraphicsContext.current = previous }
+        let widget = RedrawProbe(title: "RAM")
+        func drainRedraws() {
+            let drained = self.expectation(description: "Main queue redraw requests completed")
+            DispatchQueue.main.async { drained.fulfill() }
+            self.wait(for: [drained], timeout: 2)
+        }
+        widget.setMemory(used: 25.56 * self.gb, total: 36 * self.gb, pressure: .normal)
+        widget.draw(widget.bounds)
+        XCTAssertEqual(widget.shadowSize.width, 44)
+        drainRedraws()
+        widget.requestedRedraw = false
+        widget.setMemory(used: 25.61 * self.gb, total: 36 * self.gb, pressure: .normal)
+        drainRedraws()
+        XCTAssertFalse(widget.requestedRedraw)
+        widget.setMemory(used: 25.61 * self.gb, total: 36 * self.gb, pressure: .warning)
+        drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+        widget.requestedRedraw = false
+        widget.setValue("25.6GB")
+        drainRedraws()
+        XCTAssertTrue(widget.requestedRedraw)
+        widget.draw(widget.bounds)
+        let plain = TextWidget(title: "RAM")
+        plain.setValue("25.6GB")
+        plain.draw(plain.bounds)
+        XCTAssertEqual(widget.shadowSize.width, plain.shadowSize.width)
+    }
+}

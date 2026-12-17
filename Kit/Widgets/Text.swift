@@ -11,8 +11,32 @@
 
 import Cocoa
 
+struct MemoryText: Equatable {
+    static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    let text: String
+    let pressure: RAMPressure
+    private let capacity: String
+    init(used: Double, total: Double, pressure: RAMPressure) {
+        let bytesPerGB = 1_073_741_824.0
+        self.text = String(format: "%.1fGB", used / bytesPerGB)
+        self.capacity = String(format: "%.1fGB", total / bytesPerGB)
+        self.pressure = pressure
+    }
+    var width: CGFloat {
+        max(44, ceil((self.capacity as NSString).size(withAttributes: [.font: Self.font]).width))
+    }
+    func color(isDarkMode: Bool) -> NSColor {
+        guard self.pressure == .normal else { return self.pressure.pressureColor() }
+        return isDarkMode ? .white : NSColor(white: 107 / 255, alpha: 1)
+    }
+}
+
 public class TextWidget: WidgetWrapper {
-    private var value: String = ""
+    private enum Content: Equatable {
+        case text(String)
+        case memory(MemoryText)
+    }
+    private var content: Content = .text("")
     private static let variableRegex = try? NSRegularExpression(pattern: "(\\$[a-zA-Z0-9_]+)(?:\\.([a-zA-Z0-9_]+))?")
     
     public init(title: String, preview: Bool = false) {
@@ -24,7 +48,7 @@ public class TextWidget: WidgetWrapper {
         ))
         
         if preview {
-            self.value = "Text"
+            self.content = .text("Text")
         }
         
         self.canDrawConcurrently = true
@@ -37,11 +61,21 @@ public class TextWidget: WidgetWrapper {
     public override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         
-        var value: String = ""
-        self.queue.sync {
-            value = self.value
+        switch self.queue.sync(execute: { self.content }) {
+        case .memory(let memory):
+            let width = memory.width
+            let text = NSAttributedString(string: memory.text, attributes: [
+                .font: MemoryText.font,
+                .foregroundColor: memory.color(isDarkMode: self.isDarkMode)
+            ])
+            let size = text.size()
+            text.draw(at: CGPoint(x: width - size.width, y: self.bounds.midY - size.height / 2))
+            self.setWidth(width)
+        case .text(let value):
+            self.drawText(value)
         }
-        
+    }
+    private func drawText(_ value: String) {
         if value.isEmpty {
             self.setWidth(0)
             return
@@ -69,9 +103,15 @@ public class TextWidget: WidgetWrapper {
     }
     
     public func setValue(_ newValue: String) {
+        self.setContent(.text(newValue))
+    }
+    public func setMemory(used: Double, total: Double, pressure: RAMPressure) {
+        self.setContent(.memory(MemoryText(used: used, total: total, pressure: pressure)))
+    }
+    private func setContent(_ content: Content) {
         let updated = self.queue.sync { () -> Bool in
-            guard self.value != newValue else { return false }
-            self.value = newValue
+            guard self.content != content else { return false }
+            self.content = content
             return true
         }
         guard updated else { return }
