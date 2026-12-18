@@ -185,7 +185,7 @@ public class Mini: WidgetWrapper {
         case .systemAccent: color = .controlAccentColor
         case .utilization: color = value.usageColor(zones: colorZones, reversed: self.title == "BAT")
         case .pressure:
-            let healthyColor: NSColor = self.isDarkMode ? .white : NSColor(white: 107 / 255, alpha: 1)
+            let healthyColor: NSColor = self.isDarkMode ? .white : .black
             color = self.title == "RAM" && pressureLevel == .normal ? healthyColor : pressureLevel.pressureColor()
         case .monochrome: color = (self.isDarkMode ? NSColor.white : NSColor.black)
         default: color = self.colorState.additional as? NSColor ?? .controlAccentColor

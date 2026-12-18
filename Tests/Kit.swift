@@ -321,7 +321,7 @@ class MemoryTextTests: XCTestCase {
     func testPressureColorsAtSameUsage() {
         let normal = MemoryText(used: 0, total: 36 * self.gb, pressure: .normal)
         XCTAssertEqual(normal.color(isDarkMode: true), .white)
-        XCTAssertEqual(normal.color(isDarkMode: false), NSColor(white: 107 / 255, alpha: 1))
+        XCTAssertEqual(normal.color(isDarkMode: false), .black)
         let warning = MemoryText(used: 0, total: 36 * self.gb, pressure: .warning)
         let critical = MemoryText(used: 0, total: 36 * self.gb, pressure: .critical)
         for dark in [true, false] {

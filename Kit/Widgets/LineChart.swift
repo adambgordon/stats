@@ -19,8 +19,7 @@ public class LineChart: WidgetWrapper {
     private var valueColorState: Bool = false
     private var gradientFillState: Bool = true
     private var colorState: SColor = .systemAccent
-    private static let graphite = NSColor(srgbRed: 107 / 255, green: 107 / 255, blue: 107 / 255, alpha: 1)
-    private var healthyColor: NSColor { self.isDarkMode ? .white : Self.graphite }
+    private var healthyColor: NSColor { self.isDarkMode ? .white : .black }
     private var historyCount: Int = 60
     private var scaleState: Scale = .none
     

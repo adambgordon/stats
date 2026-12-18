@@ -27,7 +27,7 @@ struct MemoryText: Equatable {
     }
     func color(isDarkMode: Bool) -> NSColor {
         guard self.pressure == .normal else { return self.pressure.pressureColor() }
-        return isDarkMode ? .white : NSColor(white: 107 / 255, alpha: 1)
+        return isDarkMode ? .white : .black
     }
 }
 
