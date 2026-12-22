@@ -366,3 +366,27 @@ class MemoryTextTests: XCTestCase {
         XCTAssertEqual(widget.shadowSize.width, plain.shadowSize.width)
     }
 }
+
+class StorePresetTests: XCTestCase {
+    private let bundleId = "eu.exelban.Stats"
+    private let preset: [String: Any] = ["setupProcess": true, "update-interval": "Never"]
+    func testSeedsFreshProfileAndPreservesSystemPreferences() throws {
+        let system = ["NSWindow Frame Settings": "frame", "AppleLocale": "en_US"]
+        for existing: [String: String] in [[:], system] {
+            let domain = try XCTUnwrap(Store.firstLaunchDomain(bundleId: self.bundleId, existing: existing, preset: self.preset))
+            XCTAssertEqual(domain["setupProcess"] as? Bool, true)
+            XCTAssertEqual(domain["update-interval"] as? String, "Never")
+            for (key, value) in existing {
+                XCTAssertEqual(domain[key] as? String, value)
+            }
+        }
+    }
+    func testSkipsPartialAndPreviouslySeededProfiles() {
+        XCTAssertNil(Store.firstLaunchDomain(bundleId: self.bundleId, existing: ["CPU_state": false], preset: self.preset))
+        XCTAssertNil(Store.firstLaunchDomain(bundleId: self.bundleId, existing: ["setupProcess": true], preset: self.preset))
+    }
+    func testRequiresMainAppAndBundledPreset() {
+        XCTAssertNil(Store.firstLaunchDomain(bundleId: "eu.exelban.Stats.helper", existing: [:], preset: self.preset))
+        XCTAssertNil(Store.firstLaunchDomain(bundleId: self.bundleId, existing: [:], preset: nil))
+    }
+}

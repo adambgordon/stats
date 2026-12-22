@@ -22,9 +22,24 @@ public class Store {
     }
     
     private func loadCache() {
-        guard let bundleId = Bundle.main.bundleIdentifier,
-              let domain = self.defaults.persistentDomain(forName: bundleId) else { return }
-        self.cache = domain
+        guard let bundleId = Bundle.main.bundleIdentifier else { return }
+        let existing = self.defaults.persistentDomain(forName: bundleId) ?? [:]
+        if let domain = Store.firstLaunchDomain(bundleId: bundleId, existing: existing, preset: Store.bundledPreset) {
+            self.defaults.setPersistentDomain(domain, forName: bundleId)
+            self.cache = domain
+        } else {
+            self.cache = existing
+        }
+    }
+    private static var bundledPreset: [String: Any]? {
+        guard let url = Bundle.main.url(forResource: "StatsPreset", withExtension: "plist") else { return nil }
+        return NSDictionary(contentsOf: url) as? [String: Any]
+    }
+    static func firstLaunchDomain(bundleId: String, existing: [String: Any], preset: @autoclosure () -> [String: Any]?) -> [String: Any]? {
+        guard bundleId == "eu.exelban.Stats",
+              existing.keys.allSatisfy({ $0.hasPrefix("NS") || $0.hasPrefix("Apple") }),
+              let preset = preset(), !preset.isEmpty else { return nil }
+        return existing.merging(preset) { current, _ in current }
     }
     
     private func getValue<T>(for key: String, type: T.Type) -> T? {
