@@ -7,12 +7,14 @@ Download [Stats-custom.zip](https://github.com/adambgordon/stats/releases/latest
 If Stats has no saved settings, the app loads its embedded preset once. It skips setup, leaves launch at login off, and sets automatic updates to **Never**. It shows three separate menu-bar items where supported by the hardware.
 
 - CPU utilization as a line chart
-- Memory used in GB, colored by pressure
+- Memory pressure as a percentage, colored by the macOS pressure state
 - Automatic Power in watts
 
 macOS controls the order. Hold Command and drag an item to move it.
 
 ## On a Mac with existing settings
+
+To change only the RAM display, set the RAM **Text** widget to `$pressure.percentage`. Use `$mem.used` to switch back to GB. Both use black or white for normal pressure, orange for warning, and red for critical. macOS reports the state separately, so the colors have no fixed percentage cutoffs.
 
 Installing the app keeps your preferences. To switch to the preset, first use **Export settings** to save a backup somewhere outside the download folder. Then use **Import settings** and choose the `Stats.plist` beside the app. **Import replaces your settings and restarts Stats.** Stats retains its existing remote ID and access tokens.
 

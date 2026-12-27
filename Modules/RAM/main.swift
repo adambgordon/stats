@@ -204,6 +204,10 @@ public class RAM: Module {
                     widget.setMemory(used: value.used, total: value.total, pressure: value.pressure.value)
                     return
                 }
+                if text == "$pressure.percentage" {
+                    widget.setMemory(pressurePercentage: value.pressure.percentage, pressure: value.pressure.value)
+                    return
+                }
                 let pairs = TextWidget.parseText(text)
                 pairs.forEach { pair in
                     var replacement: String? = nil

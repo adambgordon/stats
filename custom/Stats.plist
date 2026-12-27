@@ -33,7 +33,7 @@
 	<key>RAM_widget</key>
 	<string>text</string>
 	<key>RAM_textWidgetValue</key>
-	<string>$mem.used</string>
+	<string>$pressure.percentage</string>
 	<key>RAM_oneView</key>
 	<true/>
 	<key>RAM_updateInterval</key>

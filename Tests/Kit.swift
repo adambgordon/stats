@@ -318,6 +318,15 @@ class MemoryTextTests: XCTestCase {
         XCTAssertGreaterThan(large.width, 44)
         XCTAssertEqual(large.width, MemoryText(used: 128 * self.gb, total: 128 * self.gb, pressure: .normal).width)
     }
+    func testPressurePercentageReservesWidthForHundredPercent() {
+        let width = ceil(("100%" as NSString).size(withAttributes: [.font: MemoryText.font]).width)
+        let samples: [(Int?, String)] = [(nil, "-"), (0, "0%"), (9, "9%"), (10, "10%"), (100, "100%")]
+        for (percentage, expected) in samples {
+            let memory = MemoryText(pressurePercentage: percentage, pressure: .normal)
+            XCTAssertEqual(memory.text, expected)
+            XCTAssertEqual(memory.width, width)
+        }
+    }
     func testPressureColorsAtSameUsage() {
         let normal = MemoryText(used: 0, total: 36 * self.gb, pressure: .normal)
         XCTAssertEqual(normal.color(isDarkMode: true), .white)
@@ -327,6 +336,10 @@ class MemoryTextTests: XCTestCase {
         for dark in [true, false] {
             XCTAssertEqual(warning.color(isDarkMode: dark), .systemOrange)
             XCTAssertEqual(critical.color(isDarkMode: dark), .systemRed)
+            for usage in [normal, warning, critical] {
+                let percentage = MemoryText(pressurePercentage: 50, pressure: usage.pressure)
+                XCTAssertEqual(percentage.color(isDarkMode: dark), usage.color(isDarkMode: dark))
+            }
         }
     }
     @MainActor

@@ -15,15 +15,22 @@ struct MemoryText: Equatable {
     static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     let text: String
     let pressure: RAMPressure
-    private let capacity: String
+    private let capacityGB: String?
+    private static let percentageWidth = ceil(("100%" as NSString).size(withAttributes: [.font: font]).width)
     init(used: Double, total: Double, pressure: RAMPressure) {
         let bytesPerGB = 1_073_741_824.0
         self.text = String(format: "%.1fGB", used / bytesPerGB)
-        self.capacity = String(format: "%.1fGB", total / bytesPerGB)
+        self.capacityGB = String(format: "%.1fGB", total / bytesPerGB)
+        self.pressure = pressure
+    }
+    init(pressurePercentage: Int?, pressure: RAMPressure) {
+        self.text = pressurePercentage.map { "\($0)%" } ?? "-"
+        self.capacityGB = nil
         self.pressure = pressure
     }
     var width: CGFloat {
-        max(44, ceil((self.capacity as NSString).size(withAttributes: [.font: Self.font]).width))
+        guard let capacityGB else { return Self.percentageWidth }
+        return max(44, ceil((capacityGB as NSString).size(withAttributes: [.font: Self.font]).width))
     }
     func color(isDarkMode: Bool) -> NSColor {
         guard self.pressure == .normal else { return self.pressure.pressureColor() }
@@ -107,6 +114,9 @@ public class TextWidget: WidgetWrapper {
     }
     public func setMemory(used: Double, total: Double, pressure: RAMPressure) {
         self.setContent(.memory(MemoryText(used: used, total: total, pressure: pressure)))
+    }
+    public func setMemory(pressurePercentage: Int?, pressure: RAMPressure) {
+        self.setContent(.memory(MemoryText(pressurePercentage: pressurePercentage, pressure: pressure)))
     }
     private func setContent(_ content: Content) {
         let updated = self.queue.sync { () -> Bool in
